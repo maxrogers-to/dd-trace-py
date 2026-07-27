@@ -2831,6 +2831,15 @@ venv = Venv(
             },
         ),
         Venv(
+            name="anyio",
+            command="pytest {cmdargs} tests/contrib/anyio",
+            pkgs={
+                "anyio": ["~=3.4.0", latest],
+                "pytest-randomly": latest,
+            },
+            pys=select_pys(),
+        ),
+        Venv(
             name="asyncio",
             command="pytest {cmdargs} tests/contrib/asyncio",
             pkgs={

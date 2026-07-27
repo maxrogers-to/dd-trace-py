@@ -1,6 +1,8 @@
 import asyncio
 import os
+import threading
 
+import anyio
 import httpx
 import pytest
 import sqlalchemy
@@ -11,10 +13,13 @@ from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from ddtrace.constants import ERROR_MSG
+from ddtrace.contrib.internal.anyio.patch import patch as anyio_patch
+from ddtrace.contrib.internal.anyio.patch import unpatch as anyio_unpatch
 from ddtrace.contrib.internal.sqlalchemy.patch import patch as sql_patch
 from ddtrace.contrib.internal.sqlalchemy.patch import unpatch as sql_unpatch
 from ddtrace.contrib.internal.starlette.patch import patch as starlette_patch
 from ddtrace.contrib.internal.starlette.patch import unpatch as starlette_unpatch
+from ddtrace.internal import core
 from ddtrace.propagation import http as http_propagation
 from tests.contrib.starlette.app import get_app
 from tests.tracer.utils_inferred_spans.test_helpers import assert_web_and_inferred_aws_api_gateway_span_data
@@ -128,6 +133,40 @@ def test_200(client, tracer, test_spans):
     assert request_span.get_tag("http.query.string") is None
     assert request_span.get_tag("component") == "starlette"
     assert request_span.get_tag("span.kind") == "server"
+
+
+def test_sync_endpoint_context_activation_events(tracer, test_spans):
+    events = []
+    worker = {}
+
+    def record_context(provider, context):
+        events.append((threading.get_ident(), provider, context))
+
+    def sync_endpoint(request):
+        worker["ident"] = threading.get_ident()
+        worker["context"] = tracer.context_provider.active()
+        return PlainTextResponse("Success")
+
+    was_patched = getattr(anyio, "_datadog_patch", False)
+    core.on("ddtrace.context_provider.activate", record_context)
+    anyio_patch()
+    try:
+        app = Starlette(routes=[Route("/", endpoint=sync_endpoint)])
+        with TestClient(app) as client:
+            response = client.get("/")
+    finally:
+        core.reset_listeners("ddtrace.context_provider.activate", record_context)
+        if not was_patched:
+            anyio_unpatch()
+
+    assert response.status_code == 200
+    request_span = next(test_spans.filter_spans(name="starlette.request"))
+    assert worker["context"].trace_id == request_span.trace_id
+    assert worker["context"].span_id == request_span.span_id
+    assert [(provider, context) for ident, provider, context in events if ident == worker["ident"]] == [
+        (tracer.context_provider, worker["context"]),
+        (tracer.context_provider, None),
+    ]
 
 
 def test_200_query_string(client, tracer, test_spans):
