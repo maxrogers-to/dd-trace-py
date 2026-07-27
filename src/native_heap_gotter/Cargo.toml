@@ -9,8 +9,13 @@
 # convention). setup.py copies it to `liblibdd_profiling_heap_gotter_ffi<EXT_SUFFIX>.so`
 # under `ddtrace/internal/datadog/profiling/` for the ctypes activator.
 #
-# Phase 1 is allocation-only: `live-heap` stays off via `default-features = false`
-# on the gotter dependency. Enable `test-support` for hook-hit counter tests.
+# Native heap profiling is alloc + live/retained heap in one artifact: `live-heap`
+# is a DEFAULT cargo feature (see the [features] block), so any gotter build
+# (DD_PROFILING_NATIVE_HEAP_BUILD=1) emits both the `ddheap:alloc` and
+# `ddheap:free` USDTs, letting the FH eBPF profiler reconcile frees against
+# allocations for a retained-heap view. There is no separate alloc-only build
+# gate — the free-path USDT + per-allocation retain flagging come from forwarding
+# to `libdd-profiling-heap-gotter/live-heap` (see the [features] block below).
 [package]
 name = "libdd-profiling-heap-gotter-ffi"
 version = "0.1.0"
@@ -28,8 +33,20 @@ debug = "line-tables-only"
 codegen-units = 1
 
 [features]
-default = []
+default = ["live-heap"]
 test-support = ["libdd-profiling-heap-gotter/test-support"]
+
+# AIDEV-NOTE: `live-heap` is a *build-time* feature (not a runtime knob) and is a
+# DEFAULT feature, so every gotter build includes it. It forwards to
+# libdd-profiling-heap-gotter/live-heap -> libdd-profiling-heap-sampler/live-heap,
+# whose build.rs turns the CARGO_FEATURE_LIVE_HEAP cargo feature into the C define
+# DD_HEAP_LIVE_TRACKING=1. That define makes (a) dd_probe_free emit the
+# `ddheap:free` USDT (otherwise the note is absent from .note.stapsdt) and (b) the
+# alloc side stamp the per-allocation retain flag so the free side can reconcile
+# it. The `free` GOT hook itself is always interposed upstream. Because the
+# `ddheap:free` ELF note is a property of the compiled artifact, live-heap is a
+# build-time property and cannot be flipped by the Python activator at runtime.
+live-heap = ["libdd-profiling-heap-gotter/live-heap"]
 
 [dependencies]
 anyhow = "1.0"
