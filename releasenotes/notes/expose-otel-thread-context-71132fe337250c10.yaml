@@ -1,4 +1,7 @@
 ---
 features:
   - |
-    tracing: Adds OpenTelemetry thread-context publication on Linux, enabling compatible profiling tools to correlate samples with the active trace and span.
+    tracing: Adds OpenTelemetry thread-context publication on Linux, enabling compatible
+    external profiling and security tools to correlate samples with the active trace and span.
+    This includes support for synchronous applications, ``concurrent.futures.ThreadPoolExecutor``
+    and ``asyncio`` builtin event loops.
