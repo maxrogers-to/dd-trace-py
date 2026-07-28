@@ -14,9 +14,6 @@ log = get_logger(__name__)
 GreenletTraceCallback = Callable[[str, Any], None]
 
 
-# AIDEV-NOTE: greenlet exposes one trace hook per native thread. Datadog
-# subscribers must register here so tracing and profiling preserve each other
-# and any customer callback.
 class _Trace:
     """Compose callbacks through the current thread's greenlet trace hook."""
 

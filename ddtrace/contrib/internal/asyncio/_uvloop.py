@@ -93,7 +93,7 @@ def _wrapped_create_task(wrapped: Callable[..., Any], loop: Any, args: tuple[Any
 
 def _wrapped_run_forever(wrapped: Callable[..., Any], loop: Any, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
     """Expose the loop Context to callbacks and republish it once the loop exits."""
-    if not core.has_listeners(_EVENT) or hasattr(loop, _RUN_CONTEXT_ATTRIBUTE):
+    if hasattr(loop, _RUN_CONTEXT_ATTRIBUTE):
         return wrapped(*args, **kwargs)
 
     setattr(loop, _RUN_CONTEXT_ATTRIBUTE, contextvars.copy_context())

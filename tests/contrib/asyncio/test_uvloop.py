@@ -86,6 +86,39 @@ def test_uvloop_unpatch_restores_inherited_methods(uvloop_module):
     assert {name: uvloop_module.Loop.__dict__.get(name) for name in _PATCHED_METHODS} == original_attributes
 
 
+def test_uvloop_callback_restores_loop_context_for_late_listener(tracer, patched_uvloop):
+    """A listener registered while the loop runs still sees the loop Context restored."""
+    loop = patched_uvloop.new_event_loop()
+    span = Span("callback")
+    caller = Span("caller")
+    context = _captured_context(tracer, span)
+    events = []
+
+    def record_context(provider, ctx):
+        events.append((provider, ctx))
+
+    def register_listener():
+        core.on("ddtrace.context_provider.activate", record_context)
+        loop.call_soon(loop.stop, context=context)
+
+    try:
+        # Scheduled before any listener exists, so this callback is not wrapped.
+        loop.call_soon(register_listener)
+        tracer.context_provider.activate(caller)
+        loop.run_forever()
+    finally:
+        core.reset_listeners("ddtrace.context_provider.activate", record_context)
+        loop.close()
+        span.finish()
+        caller.finish()
+        tracer.context_provider.activate(None)
+
+    assert events[:2] == [
+        (tracer.context_provider, span),
+        (tracer.context_provider, caller),
+    ]
+
+
 def test_uvloop_task_events_follow_each_resumption(tracer, patched_uvloop, context_activation_events):
     loop = patched_uvloop.new_event_loop()
     first = Span("first")
