@@ -23,18 +23,6 @@ def patched_asyncio():
         unpatch()
 
 
-@pytest.fixture
-def context_activation_events():
-    events = []
-
-    def record_context(provider, context):
-        events.append((provider, context))
-
-    core.on("ddtrace.context_provider.activate", record_context)
-    yield events
-    core.reset_listeners("ddtrace.context_provider.activate", record_context)
-
-
 def test_event_loop_unpatch(tracer):
     patch()
     # ensures that the event loop can be unpatched
@@ -141,18 +129,22 @@ async def test_propagation_with_new_context(tracer, test_spans):
 
 
 @pytest.mark.asyncio
-async def test_context_activation_events_track_task_switches(tracer, patched_asyncio, context_activation_events):
+async def test_context_activation_events_track_task_switches(tracer, patched_asyncio):
     first_started = asyncio.Event()
     resume_first = asyncio.Event()
     first_resumed = asyncio.Event()
     finish_first = asyncio.Event()
+    activations = []
+
+    def record_activation(provider, context):
+        activations.append((provider, context))
 
     async def first():
         with tracer.trace("first") as span:
             first_started.set()
             await resume_first.wait()
             try:
-                assert context_activation_events[-1] == (tracer.context_provider, span)
+                assert activations[-1] == (tracer.context_provider, span)
             finally:
                 first_resumed.set()
             await finish_first.wait()
@@ -163,28 +155,40 @@ async def test_context_activation_events_track_task_switches(tracer, patched_asy
             resume_first.set()
             await first_resumed.wait()
             try:
-                assert context_activation_events[-1] == (tracer.context_provider, span)
-                assert context_activation_events[-2] == (tracer.context_provider, None)
+                assert activations[-1] == (tracer.context_provider, span)
+                assert activations[-2] == (tracer.context_provider, None)
             finally:
                 finish_first.set()
 
-    await asyncio.gather(first(), second())
+    core.on("ddtrace.context_provider.activate", record_activation)
+    try:
+        await asyncio.gather(first(), second())
+    finally:
+        core.reset_listeners("ddtrace.context_provider.activate", record_activation)
 
 
 @pytest.mark.asyncio
-async def test_context_activation_event_skips_finished_span(tracer, patched_asyncio, context_activation_events):
+async def test_context_activation_event_skips_finished_span(tracer, patched_asyncio):
     loop = asyncio.get_running_loop()
     callback_finished = loop.create_future()
+    activations = []
 
-    with tracer.trace("parent") as parent:
-        with tracer.trace("child") as child:
+    def record_activation(provider, context):
+        activations.append((provider, context))
 
-            def callback():
-                callback_finished.set_result(context_activation_events[-1] if context_activation_events else None)
+    core.on("ddtrace.context_provider.activate", record_activation)
+    try:
+        with tracer.trace("parent") as parent:
+            with tracer.trace("child") as child:
 
-            loop.call_soon(callback)
+                def callback():
+                    callback_finished.set_result(activations[-1] if activations else None)
 
-        context_activation_events.clear()
-        assert await callback_finished == (tracer.context_provider, parent)
-        assert parent in (context for _, context in context_activation_events)
-        assert child not in (context for _, context in context_activation_events)
+                loop.call_soon(callback)
+
+            activations.clear()
+            assert await callback_finished == (tracer.context_provider, parent)
+            assert parent in (context for _, context in activations)
+            assert child not in (context for _, context in activations)
+    finally:
+        core.reset_listeners("ddtrace.context_provider.activate", record_activation)

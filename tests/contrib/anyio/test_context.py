@@ -20,18 +20,6 @@ def patched_anyio():
         unpatch()
 
 
-@pytest.fixture
-def context_activation_events():
-    events = []
-
-    def record_context(provider, context):
-        events.append((threading.get_ident(), provider, context))
-
-    core.on("ddtrace.context_provider.activate", record_context)
-    yield events
-    core.reset_listeners("ddtrace.context_provider.activate", record_context)
-
-
 def test_patch_and_unpatch():
     was_patched = getattr(anyio, "_datadog_patch", False)
     if was_patched:
@@ -48,8 +36,12 @@ def test_patch_and_unpatch():
 
 
 @pytest.mark.parametrize("raises", [False, True])
-def test_context_activation_events_follow_worker_execution(patched_anyio, context_activation_events, raises):
+def test_context_activation_events_follow_worker_execution(patched_anyio, raises):
+    activations = []
     worker_id = None
+
+    def record_activation(provider, context):
+        activations.append((threading.get_ident(), provider, context))
 
     def sync_listener():
         nonlocal worker_id
@@ -66,10 +58,14 @@ def test_context_activation_events_follow_worker_execution(patched_anyio, contex
                 await anyio.to_thread.run_sync(sync_listener)
             return parent
 
-    parent = anyio.run(run_listener)
+    core.on("ddtrace.context_provider.activate", record_activation)
+    try:
+        parent = anyio.run(run_listener)
+    finally:
+        core.reset_listeners("ddtrace.context_provider.activate", record_activation)
 
     assert worker_id is not None
-    assert [(provider, context) for ident, provider, context in context_activation_events if ident == worker_id] == [
+    assert [(provider, context) for ident, provider, context in activations if ident == worker_id] == [
         (tracer.context_provider, parent),
         (tracer.context_provider, None),
     ]

@@ -1,4 +1,3 @@
-from contextlib import contextmanager
 import subprocess  # noqa:I001
 import threading
 
@@ -15,20 +14,6 @@ from ddtrace.trace import Context
 from tests.utils import TracerTestCase
 
 from .utils import silence_errors
-
-
-@contextmanager
-def _context_activation_events():
-    events = []
-
-    def record(provider, context):
-        events.append((provider, context))
-
-    core.on("ddtrace.context_provider.activate", record)
-    try:
-        yield events
-    finally:
-        core.reset_listeners("ddtrace.context_provider.activate", record)
 
 
 class TestGeventTracer(TracerTestCase):
@@ -72,42 +57,58 @@ class TestGeventTracer(TracerTestCase):
         assert "base" == traces[0][0].resource
 
     def test_context_activation_events_follow_gevent_switches(self):
-        with _context_activation_events() as activated:
+        activations = []
+
+        def record_activation(provider, context):
+            activations.append((provider, context))
+
+        core.on("ddtrace.context_provider.activate", record_activation)
+        try:
             with self.tracer.trace("parent") as parent:
-                activated.clear()
+                activations.clear()
 
                 def greenlet() -> None:
-                    assert activated[-1] == (self.tracer.context_provider, parent)
+                    assert activations[-1] == (self.tracer.context_provider, parent)
                     with self.tracer.trace("child") as child:
-                        activated.clear()
+                        activations.clear()
                         gevent.sleep(0)
-                        assert (self.tracer.context_provider, None) in activated
-                        assert activated[-1] == (self.tracer.context_provider, child)
+                        assert (self.tracer.context_provider, None) in activations
+                        assert activations[-1] == (self.tracer.context_provider, child)
 
                 gevent.spawn(greenlet).join()
-                assert activated[-1] == (self.tracer.context_provider, parent)
+                assert activations[-1] == (self.tracer.context_provider, parent)
+        finally:
+            core.reset_listeners("ddtrace.context_provider.activate", record_activation)
 
     def test_context_activation_events_follow_raw_greenlet_switches_and_throw(self):
         from greenlet import greenlet
 
-        with _context_activation_events() as activated:
+        activations = []
+
+        def record_activation(provider, context):
+            activations.append((provider, context))
+
+        core.on("ddtrace.context_provider.activate", record_activation)
+        try:
             with self.tracer.trace("parent") as parent:
-                activated.clear()
+                activations.clear()
 
                 def child():
-                    assert activated[-1] == (self.tracer.context_provider, None)
+                    assert activations[-1] == (self.tracer.context_provider, None)
                     with self.tracer.trace("raw") as raw_span:
-                        activated.clear()
+                        activations.clear()
                         try:
                             greenlet.getcurrent().parent.switch()
                         except RuntimeError:
-                            assert activated[-1] == (self.tracer.context_provider, raw_span)
+                            assert activations[-1] == (self.tracer.context_provider, raw_span)
 
                 raw = greenlet(child)
                 raw.switch()
-                assert activated[-1] == (self.tracer.context_provider, parent)
+                assert activations[-1] == (self.tracer.context_provider, parent)
                 raw.throw(RuntimeError("expected"))
-                assert activated[-1] == (self.tracer.context_provider, parent)
+                assert activations[-1] == (self.tracer.context_provider, parent)
+        finally:
+            core.reset_listeners("ddtrace.context_provider.activate", record_activation)
 
     def test_trace_greenlet_twice(self):
         # a greenlet can be traced using the trace API
