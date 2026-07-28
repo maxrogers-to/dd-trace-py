@@ -84,7 +84,12 @@ def _wrapped_create_task(wrapped: Callable[..., Any], loop: Any, args: tuple[Any
     if context is None:
         context = contextvars.copy_context()
 
-    context.run(_activate_context)
+    try:
+        context.run(_activate_context)
+    except RuntimeError:
+        # The caller is already running inside that Context, so the value the task
+        # will see is the one active here.
+        _activate_context()
     try:
         return wrapped(*args, **kwargs)
     finally:

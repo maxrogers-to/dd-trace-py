@@ -269,6 +269,36 @@ def test_uvloop_eager_task_events_restore_caller(tracer, patched_uvloop):
         ]
 
 
+def test_uvloop_create_task_from_inside_the_task_context(tracer, patched_uvloop):
+    """``create_task`` must work when the caller already runs in the task Context."""
+    loop = patched_uvloop.new_event_loop()
+    span = Span("task")
+    context = _captured_context(tracer, span)
+    activations = []
+    observed = []
+
+    def record_activation(provider, context):
+        activations.append((provider, context))
+
+    async def worker():
+        observed.append(tracer.context_provider.active())
+        return "done"
+
+    core.on("ddtrace.context_provider.activate", record_activation)
+    try:
+        loop.set_task_factory(lambda loop, coro, **kwargs: asyncio.Task(coro, loop=loop, **kwargs))
+        task = context.run(loop.create_task, worker(), context=context)
+        assert loop.run_until_complete(task) == "done"
+    finally:
+        core.reset_listeners("ddtrace.context_provider.activate", record_activation)
+        loop.close()
+        span.finish()
+        tracer.context_provider.activate(None)
+
+    assert observed == [span]
+    assert activations
+
+
 def test_uvloop_run_restores_caller_context(tracer, patched_uvloop):
     span = Span("runner")
     activations = []
