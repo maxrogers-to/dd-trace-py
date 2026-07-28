@@ -62,9 +62,10 @@ def test_uvloop_patched_on_import():
 
 
 def test_uvloop_unpatch_restores_inherited_methods(uvloop_module):
+    # asyncio may already be patched, in which case uvloop is patched too.
+    unpatch()
     original_attributes = {name: uvloop_module.Loop.__dict__.get(name) for name in _PATCHED_METHODS}
 
-    unpatch()
     patch()
     try:
         assert _PATCHED_METHODS <= uvloop_module.Loop.__dict__.keys()
@@ -81,16 +82,20 @@ def test_uvloop_callback_restores_loop_context_for_late_listener(tracer, patched
     caller = Span("caller")
     context = _captured_context(tracer, span)
     activations = []
+    observed = []
 
     def record_activation(provider, context):
         activations.append((provider, context))
 
+    def stop():
+        observed.append(len(activations) - 1)
+        loop.stop()
+
     def register_listener():
         core.on("ddtrace.context_provider.activate", record_activation)
-        loop.call_soon(loop.stop, context=context)
+        loop.call_soon(stop, context=context)
 
     try:
-        # Scheduled before any listener exists, so this callback is not wrapped.
         loop.call_soon(register_listener)
         tracer.context_provider.activate(caller)
         loop.run_forever()
@@ -101,7 +106,9 @@ def test_uvloop_callback_restores_loop_context_for_late_listener(tracer, patched
         caller.finish()
         tracer.context_provider.activate(None)
 
-    assert activations[:2] == [
+    assert len(observed) == 1
+    event_index = observed[0]
+    assert activations[event_index : event_index + 2] == [
         (tracer.context_provider, span),
         (tracer.context_provider, caller),
     ]
