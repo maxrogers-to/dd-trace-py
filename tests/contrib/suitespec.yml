@@ -1304,6 +1304,7 @@ suites:
       - '@tracing'
       - '@anyio'
       - '@asyncio'
+      - '@futures'
       - '@starlette'
       - '@asgi'
       - tests/contrib/starlette/*

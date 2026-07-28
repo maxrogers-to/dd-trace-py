@@ -1,4 +1,5 @@
 import asyncio
+import concurrent.futures.thread
 import os
 import threading
 
@@ -15,6 +16,8 @@ from starlette.testclient import TestClient
 from ddtrace.constants import ERROR_MSG
 from ddtrace.contrib.internal.anyio.patch import patch as anyio_patch
 from ddtrace.contrib.internal.anyio.patch import unpatch as anyio_unpatch
+from ddtrace.contrib.internal.futures.patch import patch as futures_patch
+from ddtrace.contrib.internal.futures.patch import unpatch as futures_unpatch
 from ddtrace.contrib.internal.sqlalchemy.patch import patch as sql_patch
 from ddtrace.contrib.internal.sqlalchemy.patch import unpatch as sql_unpatch
 from ddtrace.contrib.internal.starlette.patch import patch as starlette_patch
@@ -147,24 +150,33 @@ def test_sync_endpoint_context_activation_events(tracer, test_spans):
         worker["context"] = tracer.context_provider.active()
         return PlainTextResponse("Success")
 
-    was_patched = getattr(anyio, "_datadog_patch", False)
+    anyio_was_patched = getattr(anyio, "_datadog_patch", False)
+    futures_was_patched = getattr(concurrent.futures.thread, "__datadog_patch", False)
     core.on("ddtrace.context_provider.activate", record_context)
     anyio_patch()
+    futures_patch()
     try:
         app = Starlette(routes=[Route("/", endpoint=sync_endpoint)])
         with TestClient(app) as client:
             response = client.get("/")
     finally:
         core.reset_listeners("ddtrace.context_provider.activate", record_context)
-        if not was_patched:
+        if not anyio_was_patched:
             anyio_unpatch()
+        if not futures_was_patched:
+            futures_unpatch()
 
     assert response.status_code == 200
     request_span = next(test_spans.filter_spans(name="starlette.request"))
     assert worker["context"].trace_id == request_span.trace_id
     assert worker["context"].span_id == request_span.span_id
-    assert [(provider, context) for ident, provider, context in events if ident == worker["ident"]] == [
-        (tracer.context_provider, worker["context"]),
+    activations = [
+        (provider, None if context is None else (context.trace_id, context.span_id))
+        for ident, provider, context in events
+        if ident == worker["ident"]
+    ]
+    assert activations == [
+        (tracer.context_provider, (request_span.trace_id, request_span.span_id)),
         (tracer.context_provider, None),
     ]
 
