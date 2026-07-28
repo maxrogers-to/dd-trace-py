@@ -1,11 +1,14 @@
 import asyncio
 from contextvars import Context
+import sys
+from types import ModuleType
 from typing import Any
 from typing import Callable
 from typing import NoReturn
 
 from ddtrace._trace.pin import Pin
 from ddtrace.internal import core
+from ddtrace.internal.module import ModuleWatchdog
 from ddtrace.internal.utils import get_argument_value
 from ddtrace.internal.utils import set_argument_value
 from ddtrace.internal.wrapping import unwrap
@@ -31,6 +34,7 @@ def patch():
     Pin().onto(asyncio)
     wrap(asyncio.BaseEventLoop.create_task, _wrapped_create_task)
     wrap(asyncio.Handle._run, _wrapped_run_handle)
+    ModuleWatchdog.register_module_hook("uvloop", _patch_uvloop)
 
 
 def unpatch():
@@ -41,6 +45,18 @@ def unpatch():
     asyncio._datadog_patch = False
     unwrap(asyncio.BaseEventLoop.create_task, _wrapped_create_task)
     unwrap(asyncio.Handle._run, _wrapped_run_handle)
+    ModuleWatchdog.unregister_module_hook("uvloop", _patch_uvloop)
+    module = sys.modules.get("uvloop")
+    if module is not None:
+        from ddtrace.contrib.internal.asyncio import _uvloop
+
+        _uvloop.unpatch(module)
+
+
+def _patch_uvloop(module: ModuleType) -> None:
+    from ddtrace.contrib.internal.asyncio import _uvloop
+
+    _uvloop.patch(module)
 
 
 def _activate_context() -> None:
