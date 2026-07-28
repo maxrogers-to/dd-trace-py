@@ -1,8 +1,4 @@
 ---
 features:
   - |
-    tracing: Adds OpenTelemetry thread-context publication on Linux, enabling compatible
-    external profiling and security tools to correlate samples with the active trace and span.
-    This includes support for synchronous applications, ``concurrent.futures.ThreadPoolExecutor``,
-    ``asyncio`` builtin and uvloop event loops, AnyIO worker threads used by Starlette sync
-    endpoints, and greenlets under gevent.
+    tracing: Adds OpenTelemetry thread-context publication on Linux, enabling compatible profiling tools to correlate samples with the active trace and span.
