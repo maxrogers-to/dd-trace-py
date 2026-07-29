@@ -2,6 +2,6 @@
 fixes:
   - |
     tracing: Fixes an issue where the OpenTelemetry thread context reports a stale span for code
-    running on ``asyncio`` or uvloop event loops, gevent greenlets, or AnyIO worker threads,
+    running on asyncio or uvloop event loops, gevent greenlets, or AnyIO worker threads,
     causing compatible external profiling and security tools to correlate samples with the wrong
-    trace and span. The thread context is now republished whenever execution switches.
+    trace and span.
