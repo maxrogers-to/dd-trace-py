@@ -2,6 +2,7 @@ import asyncio
 import contextvars
 from importlib.util import find_spec
 import socket
+import sys
 
 import pytest
 
@@ -269,6 +270,10 @@ def test_uvloop_eager_task_events_restore_caller(tracer, patched_uvloop):
         ]
 
 
+@pytest.mark.skipif(
+    sys.version_info < (3, 11),
+    reason="uvloop runs the task factory inside the given Context before 3.11, which raises unpatched too",
+)
 def test_uvloop_create_task_from_inside_the_task_context(tracer, patched_uvloop):
     """``create_task`` must work when the caller already runs in the task Context."""
     loop = patched_uvloop.new_event_loop()
