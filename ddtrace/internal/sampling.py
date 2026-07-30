@@ -42,16 +42,12 @@ class PriorityCategory(object):
     RULE_DYNAMIC = "rule_dynamic"
 
 
-# AIDEV-NOTE: the sampling mechanism is an opaque integer — `_dd.p.dm` is validated for syntax and
-# range only, never for membership in `SamplingMechanism`. Checking against the local enum drops the
-# tag for every id not yet in it, which has already regressed twice (#13516, #19335). Do not
-# re-tighten. Precomputed as a frozenset to keep the extraction hot path a single hash lookup.
+# AIDEV-NOTE: sampling mechanism is an opaque integer; validate syntax/range only, not enum
+# membership, or unenumerated-but-valid ids get silently dropped (#13516, #19335). Do not re-tighten.
 _MAX_SAMPLING_MECHANISM = 255  # libdatadog encodes the sampling mechanism as a u8
 VALID_SAMPLING_DECISIONS = frozenset("-%d" % value for value in range(_MAX_SAMPLING_MECHANISM + 1))
 
-# This value is no longer consulted, but kept for backwards compatibility: it was the documented
-# workaround for the bug fixed above (adding the rejected id to it), so removing it outright would
-# raise an AttributeError on upgrade. Mutating it now has no effect and is no longer needed.
+# Unused, kept so external `.add()` calls (a past workaround) don't AttributeError on upgrade.
 SAMPLING_MECHANISM_CONSTANTS = {
     "-{}".format(value) for name, value in vars(SamplingMechanism).items() if name.isupper()
 }

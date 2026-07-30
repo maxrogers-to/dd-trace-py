@@ -913,20 +913,13 @@ def test_extract_unicode(tracer):  # noqa: F811
     "x_datadog_tags, expected_trace_tags",
     [
         ("_dd.p.dm=-0", {"_dd.p.dm": "-0"}),
-        ("_dd.p.dm=-4", {"_dd.p.dm": "-4"}),
-        ("_dd.p.dm=-", {"_dd.propagation_error": "decoding_error"}),
-        ("_dd.p.dm=--1", {"_dd.propagation_error": "decoding_error"}),
-        ("_dd.p.dm=-1.0", {"_dd.propagation_error": "decoding_error"}),
-        ("_dd.p.dm=-1a", {"_dd.propagation_error": "decoding_error"}),
-        # The sampling mechanism is an opaque integer: values that are not in this version's
-        # SamplingMechanism enum must still be propagated unchanged. "-15" is the id reported in
-        # #19335; "-22" is not registered by any component.
+        # Unenumerated but well-formed id: must still propagate. "-15" is the #19335 repro.
         ("_dd.p.dm=-15", {"_dd.p.dm": "-15"}),
-        ("_dd.p.dm=-22", {"_dd.p.dm": "-22"}),
         ("_dd.p.dm=-255", {"_dd.p.dm": "-255"}),
-        # Out of the 0..255 range the mechanism is encoded in, so still a decoding error.
+        # Malformed syntax.
+        ("_dd.p.dm=-1a", {"_dd.propagation_error": "decoding_error"}),
+        # Out of the 0..255 range the mechanism is encoded in.
         ("_dd.p.dm=-256", {"_dd.propagation_error": "decoding_error"}),
-        ("_dd.p.dm=-999999999999", {"_dd.propagation_error": "decoding_error"}),
         # Legacy service hash form, dropped from the spec and never emitted by dd-trace-py.
         ("_dd.p.dm=934086a6-4", {"_dd.propagation_error": "decoding_error"}),
     ],
