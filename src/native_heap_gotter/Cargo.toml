@@ -53,3 +53,5 @@ anyhow = "1.0"
 function_name = "0.3.0"
 libdd-common-ffi = { git = "https://github.com/DataDog/libdatadog", rev = "56dab857b23a088b24e72195184cb8adb472ebfb", default-features = false }
 libdd-profiling-heap-gotter = { git = "https://github.com/DataDog/libdatadog", rev = "56dab857b23a088b24e72195184cb8adb472ebfb", default-features = false }
+# Test-only malloc/free probes call through this cdylib's PLT.
+libc = "0.2"
