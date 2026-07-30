@@ -27,6 +27,13 @@ _parent_greenlet_count: dict[int, int] = {}
 FRAME_NOT_SET: bool = False  # Sentinel for when the frame is not set
 
 
+def _current_greenlet_span_id() -> t.Optional[int]:
+    current = gevent.getcurrent()
+    if isinstance(current, gevent.hub.Hub):
+        return None
+    return t.cast(int, thread.get_ident(current))
+
+
 class GreenletTrackingError(Exception):
     """Exception raised when a greenlet cannot be tracked."""
 
@@ -62,6 +69,15 @@ def track_gevent_greenlet(gl: _Greenlet, _from_tracer: bool = False) -> _Greenle
             raise GreenletTrackingError("Cannot link greenlet for untracking") from e
 
     _tracked_greenlets.add(greenlet_id)
+
+    # The tracing integration captures the parent's Context before the child first runs. Seed that copied attribution
+    # now because installing the Context in TracingMixin.run does not dispatch a context-provider activation event.
+    trace_context = getattr(gl, "trace_context", None)
+    if trace_context is not None:
+        try:
+            stack.link_logical_span(greenlet_id, trace_context)
+        except Exception:  # nosec B110
+            pass
 
     return gl
 
@@ -152,6 +168,7 @@ def _untrack_greenlet_by_id(greenlet_id: int) -> None:
     if greenlet_id not in _tracked_greenlets:
         return
     stack.untrack_greenlet(greenlet_id)
+    stack.clear_logical_span(greenlet_id)
     _tracked_greenlets.discard(greenlet_id)
     _parent_greenlet_count.pop(greenlet_id, None)
     if (parent_id := _greenlet_parent_map.pop(greenlet_id, None)) is not None:
@@ -274,9 +291,15 @@ def patch() -> None:
     gevent.hub.spawn_raw = wrap_spawn(_gevent_hub_spawn_raw)
 
     _original_greenlet_tracer = t.cast(t.Callable[[str, t.Any], None], settrace(greenlet_tracer))
+    stack.register_logical_span_provider(_current_greenlet_span_id, priority=10)
 
 
 def unpatch() -> None:
+    # Stop routing activation events before restoring the original greenlet hooks.
+    stack.unregister_logical_span_provider(_current_greenlet_span_id)
+    for greenlet_id in tuple(_tracked_greenlets):
+        stack.clear_logical_span(greenlet_id)
+
     # Unpatch the spawn method to stop tracking greenlets.
     gevent.Greenlet = gevent.greenlet.Greenlet = _Greenlet
     gevent.spawn = _Greenlet.spawn
