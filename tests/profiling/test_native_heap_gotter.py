@@ -70,6 +70,8 @@ def test_native_heap_gotter_smoke() -> None:
         for i in range(200):
             blobs.append(("x" * 4096, i))
         assert len(blobs) == 200
+
+
 @pytest.mark.subprocess(env=dict(DD_PROFILING_ENABLED="true"))
 def test_profiler_start_arms_native_heap_when_enabled() -> None:
     """Starting the profiler with native heap enabled invokes the activator.
@@ -273,7 +275,7 @@ def test_profiler_keeps_managed_heap_when_native_heap_disabled() -> None:
     sys.platform != "linux" or not _GOTTER_TEST_HOOK_AVAILABLE,
     reason=(
         "needs a Linux 64-bit test-support gotter build exposing "
-        "ddtrace_heap_gotter_test_hook_hits() (build with "
+        "ddog_heap_gotter_test_hook_hits() (build with "
         "DD_PROFILING_NATIVE_HEAP_BUILD=1 DD_PROFILING_NATIVE_HEAP_TEST_SUPPORT=1); "
         "the standard CI wheel ships no gotter"
     ),
