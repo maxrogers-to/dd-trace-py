@@ -1,3 +1,4 @@
+import sys
 import threading
 
 import anyio
@@ -9,6 +10,9 @@ from ddtrace.contrib.internal.anyio.patch import unpatch
 from ddtrace.internal import core
 from ddtrace.internal.wrapping import is_wrapped
 from ddtrace.trace import tracer
+
+
+_CONTEXT_WATCHER_AVAILABLE = sys.implementation.name == "cpython" and sys.version_info >= (3, 14)
 
 
 @pytest.fixture
@@ -27,7 +31,7 @@ def test_patch_and_unpatch():
 
     try:
         ddtrace.patch(anyio=True)
-        assert is_wrapped(anyio.to_thread.run_sync)
+        assert is_wrapped(anyio.to_thread.run_sync) is not _CONTEXT_WATCHER_AVAILABLE
         unpatch()
         assert not is_wrapped(anyio.to_thread.run_sync)
     finally:
@@ -39,13 +43,15 @@ def test_patch_and_unpatch():
 def test_context_switch_events_follow_worker_execution(patched_anyio, raises):
     switches = []
     worker_id = None
+    worker_switch_index = None
 
     def record_context_switch():
         switches.append((threading.get_ident(), tracer.context_provider.active()))
 
     def sync_listener():
-        nonlocal worker_id
+        nonlocal worker_id, worker_switch_index
         worker_id = threading.get_ident()
+        worker_switch_index = len(switches) - 1
         if raises:
             raise RuntimeError("listener failed")
 
@@ -65,4 +71,6 @@ def test_context_switch_events_follow_worker_execution(patched_anyio, raises):
         core.reset_listeners("python.context.switch", record_context_switch)
 
     assert worker_id is not None
-    assert [context for ident, context in switches if ident == worker_id] == [parent, None]
+    assert worker_switch_index is not None
+    assert switches[worker_switch_index] == (worker_id, parent)
+    assert any(ident == worker_id and context is None for ident, context in switches[worker_switch_index + 1 :])

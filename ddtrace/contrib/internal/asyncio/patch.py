@@ -36,8 +36,11 @@ def patch():
     asyncio._datadog_patch = True
     Pin().onto(asyncio)
     wrap(asyncio.BaseEventLoop.create_task, _wrapped_create_task)
-    wrap(asyncio.Handle._run, _wrapped_run_handle)
-    ModuleWatchdog.register_module_hook("uvloop", _patch_uvloop)
+    # CPython 3.14+ publishes context switches through the native watcher, so
+    # wrapping event-loop scheduling APIs there would only add overhead.
+    if sys.implementation.name != "cpython" or sys.version_info < (3, 14):
+        wrap(asyncio.Handle._run, _wrapped_run_handle)
+        ModuleWatchdog.register_module_hook("uvloop", _patch_uvloop)
 
 
 def unpatch():
@@ -47,13 +50,14 @@ def unpatch():
         return
     asyncio._datadog_patch = False
     unwrap(asyncio.BaseEventLoop.create_task, _wrapped_create_task)
-    unwrap(asyncio.Handle._run, _wrapped_run_handle)
-    ModuleWatchdog.unregister_module_hook("uvloop", _patch_uvloop)
-    module = sys.modules.get("uvloop")
-    if module is not None:
-        from ddtrace.contrib.internal.asyncio import _uvloop
+    if sys.implementation.name != "cpython" or sys.version_info < (3, 14):
+        unwrap(asyncio.Handle._run, _wrapped_run_handle)
+        ModuleWatchdog.unregister_module_hook("uvloop", _patch_uvloop)
+        module = sys.modules.get("uvloop")
+        if module is not None:
+            from ddtrace.contrib.internal.asyncio import _uvloop
 
-        _uvloop.unpatch(module)
+            _uvloop.unpatch(module)
 
 
 def _patch_uvloop(module: ModuleType) -> None:

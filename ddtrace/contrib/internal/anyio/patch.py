@@ -1,6 +1,7 @@
 from contextvars import Context
 from functools import partial
 from importlib.metadata import version
+import sys
 from typing import Any
 from typing import Callable
 from typing import cast
@@ -31,7 +32,10 @@ def patch() -> None:
         return
 
     anyio._datadog_patch = True
-    wrap(anyio.to_thread.run_sync, _wrapped_run_sync)
+    # CPython 3.14+ publishes context switches through the native watcher, so
+    # wrapping worker functions there would only add overhead.
+    if sys.implementation.name != "cpython" or sys.version_info < (3, 14):
+        wrap(anyio.to_thread.run_sync, _wrapped_run_sync)
 
 
 def unpatch() -> None:
@@ -39,7 +43,8 @@ def unpatch() -> None:
         return
 
     anyio._datadog_patch = False
-    unwrap(anyio.to_thread.run_sync, _wrapped_run_sync)
+    if sys.implementation.name != "cpython" or sys.version_info < (3, 14):
+        unwrap(anyio.to_thread.run_sync, _wrapped_run_sync)
 
 
 def _run_sync(func: Callable[..., Any], *args: Any) -> Any:

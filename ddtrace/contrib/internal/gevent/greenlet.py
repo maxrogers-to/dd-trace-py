@@ -10,6 +10,8 @@ GEVENT_VERSION = gevent.version_info[0:3]
 
 
 def _context_switch_trace(event: str, args: Any) -> None:
+    # Greenlet swaps thread-state contexts directly, bypassing CPython's
+    # context watcher even on Python 3.14+.
     if event in {"switch", "throw"}:
         core.dispatch("python.context.switch")
 

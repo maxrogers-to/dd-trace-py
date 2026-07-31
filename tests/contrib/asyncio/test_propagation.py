@@ -1,4 +1,5 @@
 import asyncio
+import sys
 import time
 
 import pytest
@@ -7,11 +8,13 @@ from ddtrace._trace.provider import DefaultContextProvider
 from ddtrace.contrib.internal.asyncio.patch import patch
 from ddtrace.contrib.internal.asyncio.patch import unpatch
 from ddtrace.internal import core
+from ddtrace.internal.wrapping import is_wrapped
 from ddtrace.trace import Context
 
 
 _orig_create_task = asyncio.BaseEventLoop.create_task
 _orig_handle_run = asyncio.Handle._run
+_CONTEXT_WATCHER_AVAILABLE = sys.implementation.name == "cpython" and sys.version_info >= (3, 14)
 
 
 @pytest.fixture
@@ -30,6 +33,15 @@ def test_event_loop_unpatch(tracer):
     assert isinstance(tracer.context_provider, DefaultContextProvider)
     assert asyncio.BaseEventLoop.create_task == _orig_create_task
     assert asyncio.Handle._run == _orig_handle_run
+
+
+def test_context_switch_instrumentation(tracer):
+    unpatch()
+    patch()
+    try:
+        assert is_wrapped(asyncio.Handle._run) is not _CONTEXT_WATCHER_AVAILABLE
+    finally:
+        unpatch()
 
 
 @pytest.mark.asyncio

@@ -23,6 +23,7 @@ _PATCHED_METHODS = {
     "add_signal_handler",
     "run_forever",
 }
+_CONTEXT_WATCHER_AVAILABLE = sys.implementation.name == "cpython" and sys.version_info >= (3, 14)
 
 
 @pytest.fixture
@@ -50,14 +51,17 @@ def _captured_context(tracer, active):
 @pytest.mark.skipif(find_spec("uvloop") is None, reason="uvloop is not installed")
 @pytest.mark.subprocess()
 def test_uvloop_patched_on_import():
+    import sys
+
     from ddtrace.contrib.internal.asyncio.patch import patch
     from ddtrace.contrib.internal.asyncio.patch import unpatch
 
+    context_watcher_available = sys.implementation.name == "cpython" and sys.version_info >= (3, 14)
     patch()
 
     import uvloop
 
-    assert hasattr(uvloop.Loop.call_soon, "__wrapped__")
+    assert hasattr(uvloop.Loop.call_soon, "__wrapped__") is not context_watcher_available
     unpatch()
     assert not hasattr(uvloop.Loop.call_soon, "__wrapped__")
 
@@ -69,7 +73,7 @@ def test_uvloop_unpatch_restores_inherited_methods(uvloop_module):
 
     patch()
     try:
-        assert _PATCHED_METHODS <= uvloop_module.Loop.__dict__.keys()
+        assert (_PATCHED_METHODS <= uvloop_module.Loop.__dict__.keys()) is not _CONTEXT_WATCHER_AVAILABLE
     finally:
         unpatch()
 
@@ -109,7 +113,8 @@ def test_uvloop_callback_restores_loop_context_for_late_listener(tracer, patched
 
     assert len(observed) == 1
     event_index = observed[0]
-    assert switches[event_index : event_index + 2] == [span, caller]
+    restored = None if _CONTEXT_WATCHER_AVAILABLE else caller
+    assert switches[event_index : event_index + 2] == [span, restored]
 
 
 def test_uvloop_task_events_follow_each_resumption(tracer, patched_uvloop):
@@ -146,10 +151,9 @@ def test_uvloop_task_events_follow_each_resumption(tracer, patched_uvloop):
         caller.finish()
         tracer.context_provider.activate(None)
 
-    # Each task step publishes its own context, then the context the loop was
-    # started in.
+    restored = None if _CONTEXT_WATCHER_AVAILABLE else caller
     for event_index, expected in observed:
-        assert switches[event_index : event_index + 2] == [expected, caller]
+        assert switches[event_index : event_index + 2] == [expected, restored]
 
 
 def test_uvloop_callback_events_follow_captured_context(tracer, patched_uvloop):
@@ -188,8 +192,9 @@ def test_uvloop_callback_events_follow_captured_context(tracer, patched_uvloop):
         tracer.context_provider.activate(None)
 
     assert {name for name, _ in observed} == {"soon", "reader"}
-    for _, event_index in observed:
-        assert switches[event_index : event_index + 2] == [span, caller]
+    for name, event_index in observed:
+        restored = None if _CONTEXT_WATCHER_AVAILABLE and name == "soon" else caller
+        assert switches[event_index : event_index + 2] == [span, restored]
 
 
 def test_uvloop_callback_passed_as_keyword(tracer, patched_uvloop):
