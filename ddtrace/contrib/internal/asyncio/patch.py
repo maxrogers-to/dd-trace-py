@@ -69,11 +69,11 @@ def _wrapped_run_handle(
         return wrapped(*args, **kwargs)
 
     ctx: Context = args[0]._context  # type: ignore[attr-defined]
-    ctx.run(core.dispatch, _CONTEXT_SWITCH_EVENT, ())
+    ctx.run(core.dispatch, _CONTEXT_SWITCH_EVENT)
     try:
         return wrapped(*args, **kwargs)
     finally:
-        core.dispatch(_CONTEXT_SWITCH_EVENT, ())
+        core.dispatch(_CONTEXT_SWITCH_EVENT)
 
 
 def _wrapped_create_task(wrapped, args, kwargs):

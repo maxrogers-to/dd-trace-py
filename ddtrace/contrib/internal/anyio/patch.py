@@ -43,11 +43,11 @@ def unpatch() -> None:
 
 
 def _run_sync(func: Callable[..., Any], *args: Any) -> Any:
-    core.dispatch(_CONTEXT_SWITCH_EVENT, ())
+    core.dispatch(_CONTEXT_SWITCH_EVENT)
     try:
         return func(*args)
     finally:
-        Context().run(core.dispatch, _CONTEXT_SWITCH_EVENT, ())
+        Context().run(core.dispatch, _CONTEXT_SWITCH_EVENT)
 
 
 def _wrapped_run_sync(

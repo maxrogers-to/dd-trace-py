@@ -75,13 +75,13 @@ def test_python_context_switch_syncs_active_span(tracer: Tracer):
         detach_otel_thread_context()
         assert _published_span_id() is None
 
-        core.dispatch("python.context.switch", ())
+        core.dispatch("python.context.switch")
         assert _published_span_id() == span.span_id
 
-        Context().run(core.dispatch, "python.context.switch", ())
+        Context().run(core.dispatch, "python.context.switch")
         assert _published_span_id() is None
 
-        core.dispatch("python.context.switch", ())
+        core.dispatch("python.context.switch")
         assert _published_span_id() == span.span_id
 
 

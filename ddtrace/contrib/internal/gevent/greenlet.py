@@ -11,7 +11,7 @@ GEVENT_VERSION = gevent.version_info[0:3]
 
 def _context_switch_trace(event: str, args: Any) -> None:
     if event in {"switch", "throw"}:
-        core.dispatch("python.context.switch", ())
+        core.dispatch("python.context.switch")
 
 
 class TracingMixin(object):

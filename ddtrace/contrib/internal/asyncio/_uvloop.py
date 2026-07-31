@@ -40,16 +40,16 @@ def _wrap_callback(loop: Any, callback: Callable[..., Any]) -> Callable[..., Any
     @functools.wraps(callback)
     def trampoline(*args: Any) -> Any:
         try:
-            core.dispatch(_CONTEXT_SWITCH_EVENT, ())
+            core.dispatch(_CONTEXT_SWITCH_EVENT)
             return callback(*args)
         finally:
             # Emit from the Context uvloop restores once the callback returns, which
             # is the one the loop was started in.
             run_context = getattr(loop, _RUN_CONTEXT_ATTRIBUTE, None)
             if run_context is None:
-                core.dispatch(_CONTEXT_SWITCH_EVENT, ())
+                core.dispatch(_CONTEXT_SWITCH_EVENT)
             else:
-                run_context.run(core.dispatch, _CONTEXT_SWITCH_EVENT, ())
+                run_context.run(core.dispatch, _CONTEXT_SWITCH_EVENT)
 
     return trampoline
 
@@ -84,15 +84,15 @@ def _wrapped_create_task(wrapped: Callable[..., Any], loop: Any, args: tuple[Any
         context = contextvars.copy_context()
 
     try:
-        context.run(core.dispatch, _CONTEXT_SWITCH_EVENT, ())
+        context.run(core.dispatch, _CONTEXT_SWITCH_EVENT)
     except RuntimeError:
         # The caller is already running inside that Context, so the value the task
         # will see is the one active here.
-        core.dispatch(_CONTEXT_SWITCH_EVENT, ())
+        core.dispatch(_CONTEXT_SWITCH_EVENT)
     try:
         return wrapped(*args, **kwargs)
     finally:
-        core.dispatch(_CONTEXT_SWITCH_EVENT, ())
+        core.dispatch(_CONTEXT_SWITCH_EVENT)
 
 
 def _wrapped_run_forever(wrapped: Callable[..., Any], loop: Any, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
@@ -105,7 +105,7 @@ def _wrapped_run_forever(wrapped: Callable[..., Any], loop: Any, args: tuple[Any
         return wrapped(*args, **kwargs)
     finally:
         delattr(loop, _RUN_CONTEXT_ATTRIBUTE)
-        core.dispatch(_CONTEXT_SWITCH_EVENT, ())
+        core.dispatch(_CONTEXT_SWITCH_EVENT)
 
 
 def patch(module: ModuleType) -> None:
