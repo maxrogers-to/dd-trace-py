@@ -138,12 +138,12 @@ def test_200(client, tracer, test_spans):
     assert request_span.get_tag("span.kind") == "server"
 
 
-def test_sync_endpoint_context_activation_events(tracer, test_spans):
-    activations = []
+def test_sync_endpoint_context_switch_events(tracer, test_spans):
+    switches = []
     worker = {}
 
-    def record_activation(provider, context):
-        activations.append((threading.get_ident(), provider, context))
+    def record_context_switch():
+        switches.append((threading.get_ident(), tracer.context_provider.active()))
 
     def sync_endpoint(request):
         worker["ident"] = threading.get_ident()
@@ -152,7 +152,7 @@ def test_sync_endpoint_context_activation_events(tracer, test_spans):
 
     anyio_was_patched = getattr(anyio, "_datadog_patch", False)
     futures_was_patched = getattr(concurrent.futures.thread, "__datadog_patch", False)
-    core.on("ddtrace.context_provider.activate", record_activation)
+    core.on("python.context.switch", record_context_switch)
     anyio_patch()
     futures_patch()
     try:
@@ -160,7 +160,7 @@ def test_sync_endpoint_context_activation_events(tracer, test_spans):
         with TestClient(app) as client:
             response = client.get("/")
     finally:
-        core.reset_listeners("ddtrace.context_provider.activate", record_activation)
+        core.reset_listeners("python.context.switch", record_context_switch)
         if not anyio_was_patched:
             anyio_unpatch()
         if not futures_was_patched:
@@ -170,15 +170,12 @@ def test_sync_endpoint_context_activation_events(tracer, test_spans):
     request_span = next(test_spans.filter_spans(name="starlette.request"))
     assert worker["context"].trace_id == request_span.trace_id
     assert worker["context"].span_id == request_span.span_id
-    worker_activations = [
-        (provider, None if context is None else (context.trace_id, context.span_id))
-        for ident, provider, context in activations
+    worker_contexts = [
+        None if context is None else (context.trace_id, context.span_id)
+        for ident, context in switches
         if ident == worker["ident"]
     ]
-    assert worker_activations == [
-        (tracer.context_provider, (request_span.trace_id, request_span.span_id)),
-        (tracer.context_provider, None),
-    ]
+    assert worker_contexts == [(request_span.trace_id, request_span.span_id), None]
 
 
 def test_200_query_string(client, tracer, test_spans):

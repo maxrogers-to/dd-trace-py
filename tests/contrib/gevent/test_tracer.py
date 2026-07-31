@@ -56,59 +56,59 @@ class TestGeventTracer(TracerTestCase):
         assert "greenlet" == traces[0][0].name
         assert "base" == traces[0][0].resource
 
-    def test_context_activation_events_follow_gevent_switches(self):
-        activations = []
+    def test_context_switch_events_follow_gevent_switches(self):
+        switches = []
 
-        def record_activation(provider, context):
-            activations.append((provider, context))
+        def record_context_switch():
+            switches.append(self.tracer.context_provider.active())
 
-        core.on("ddtrace.context_provider.activate", record_activation)
+        core.on("python.context.switch", record_context_switch)
         try:
             with self.tracer.trace("parent") as parent:
-                activations.clear()
+                switches.clear()
 
                 def greenlet() -> None:
-                    assert activations[-1] == (self.tracer.context_provider, parent)
+                    assert switches[-1] is parent
                     with self.tracer.trace("child") as child:
-                        activations.clear()
+                        switches.clear()
                         gevent.sleep(0)
-                        assert (self.tracer.context_provider, None) in activations
-                        assert activations[-1] == (self.tracer.context_provider, child)
+                        assert None in switches
+                        assert switches[-1] is child
 
                 gevent.spawn(greenlet).join()
-                assert activations[-1] == (self.tracer.context_provider, parent)
+                assert switches[-1] is parent
         finally:
-            core.reset_listeners("ddtrace.context_provider.activate", record_activation)
+            core.reset_listeners("python.context.switch", record_context_switch)
 
-    def test_context_activation_events_follow_raw_greenlet_switches_and_throw(self):
+    def test_context_switch_events_follow_raw_greenlet_switches_and_throw(self):
         from greenlet import greenlet
 
-        activations = []
+        switches = []
 
-        def record_activation(provider, context):
-            activations.append((provider, context))
+        def record_context_switch():
+            switches.append(self.tracer.context_provider.active())
 
-        core.on("ddtrace.context_provider.activate", record_activation)
+        core.on("python.context.switch", record_context_switch)
         try:
             with self.tracer.trace("parent") as parent:
-                activations.clear()
+                switches.clear()
 
                 def child():
-                    assert activations[-1] == (self.tracer.context_provider, None)
+                    assert switches[-1] is None
                     with self.tracer.trace("raw") as raw_span:
-                        activations.clear()
+                        switches.clear()
                         try:
                             greenlet.getcurrent().parent.switch()
                         except RuntimeError:
-                            assert activations[-1] == (self.tracer.context_provider, raw_span)
+                            assert switches[-1] is raw_span
 
                 raw = greenlet(child)
                 raw.switch()
-                assert activations[-1] == (self.tracer.context_provider, parent)
+                assert switches[-1] is parent
                 raw.throw(RuntimeError("expected"))
-                assert activations[-1] == (self.tracer.context_provider, parent)
+                assert switches[-1] is parent
         finally:
-            core.reset_listeners("ddtrace.context_provider.activate", record_activation)
+            core.reset_listeners("python.context.switch", record_context_switch)
 
     def test_trace_greenlet_twice(self):
         # a greenlet can be traced using the trace API

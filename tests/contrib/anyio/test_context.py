@@ -36,12 +36,12 @@ def test_patch_and_unpatch():
 
 
 @pytest.mark.parametrize("raises", [False, True])
-def test_context_activation_events_follow_worker_execution(patched_anyio, raises):
-    activations = []
+def test_context_switch_events_follow_worker_execution(patched_anyio, raises):
+    switches = []
     worker_id = None
 
-    def record_activation(provider, context):
-        activations.append((threading.get_ident(), provider, context))
+    def record_context_switch():
+        switches.append((threading.get_ident(), tracer.context_provider.active()))
 
     def sync_listener():
         nonlocal worker_id
@@ -58,14 +58,11 @@ def test_context_activation_events_follow_worker_execution(patched_anyio, raises
                 await anyio.to_thread.run_sync(sync_listener)
             return parent
 
-    core.on("ddtrace.context_provider.activate", record_activation)
+    core.on("python.context.switch", record_context_switch)
     try:
         parent = anyio.run(run_listener)
     finally:
-        core.reset_listeners("ddtrace.context_provider.activate", record_activation)
+        core.reset_listeners("python.context.switch", record_context_switch)
 
     assert worker_id is not None
-    assert [(provider, context) for ident, provider, context in activations if ident == worker_id] == [
-        (tracer.context_provider, parent),
-        (tracer.context_provider, None),
-    ]
+    assert [context for ident, context in switches if ident == worker_id] == [parent, None]

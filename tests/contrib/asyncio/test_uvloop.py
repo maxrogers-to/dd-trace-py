@@ -82,18 +82,18 @@ def test_uvloop_callback_restores_loop_context_for_late_listener(tracer, patched
     span = Span("callback")
     caller = Span("caller")
     context = _captured_context(tracer, span)
-    activations = []
+    switches = []
     observed = []
 
-    def record_activation(provider, context):
-        activations.append((provider, context))
+    def record_context_switch():
+        switches.append(tracer.context_provider.active())
 
     def stop():
-        observed.append(len(activations) - 1)
+        observed.append(len(switches) - 1)
         loop.stop()
 
     def register_listener():
-        core.on("ddtrace.context_provider.activate", record_activation)
+        core.on("python.context.switch", record_context_switch)
         loop.call_soon(stop, context=context)
 
     try:
@@ -101,7 +101,7 @@ def test_uvloop_callback_restores_loop_context_for_late_listener(tracer, patched
         tracer.context_provider.activate(caller)
         loop.run_forever()
     finally:
-        core.reset_listeners("ddtrace.context_provider.activate", record_activation)
+        core.reset_listeners("python.context.switch", record_context_switch)
         loop.close()
         span.finish()
         caller.finish()
@@ -109,10 +109,7 @@ def test_uvloop_callback_restores_loop_context_for_late_listener(tracer, patched
 
     assert len(observed) == 1
     event_index = observed[0]
-    assert activations[event_index : event_index + 2] == [
-        (tracer.context_provider, span),
-        (tracer.context_provider, caller),
-    ]
+    assert switches[event_index : event_index + 2] == [span, caller]
 
 
 def test_uvloop_task_events_follow_each_resumption(tracer, patched_uvloop):
@@ -122,18 +119,18 @@ def test_uvloop_task_events_follow_each_resumption(tracer, patched_uvloop):
     caller = Span("caller")
     first_context = _captured_context(tracer, first)
     second_context = _captured_context(tracer, second)
-    activations = []
+    switches = []
     observed = []
 
-    def record_activation(provider, context):
-        activations.append((provider, context))
+    def record_context_switch():
+        switches.append(tracer.context_provider.active())
 
     async def worker(expected):
         for _ in range(3):
-            observed.append((len(activations) - 1, expected))
+            observed.append((len(switches) - 1, expected))
             await asyncio.sleep(0)
 
-    core.on("ddtrace.context_provider.activate", record_activation)
+    core.on("python.context.switch", record_context_switch)
     try:
         tasks = (
             first_context.run(loop.create_task, worker(first)),
@@ -142,7 +139,7 @@ def test_uvloop_task_events_follow_each_resumption(tracer, patched_uvloop):
         tracer.context_provider.activate(caller)
         loop.run_until_complete(asyncio.gather(*tasks))
     finally:
-        core.reset_listeners("ddtrace.context_provider.activate", record_activation)
+        core.reset_listeners("python.context.switch", record_context_switch)
         loop.close()
         first.finish()
         second.finish()
@@ -152,10 +149,7 @@ def test_uvloop_task_events_follow_each_resumption(tracer, patched_uvloop):
     # Each task step publishes its own context, then the context the loop was
     # started in.
     for event_index, expected in observed:
-        assert activations[event_index : event_index + 2] == [
-            (tracer.context_provider, expected),
-            (tracer.context_provider, caller),
-        ]
+        assert switches[event_index : event_index + 2] == [expected, caller]
 
 
 def test_uvloop_callback_events_follow_captured_context(tracer, patched_uvloop):
@@ -164,20 +158,20 @@ def test_uvloop_callback_events_follow_captured_context(tracer, patched_uvloop):
     span = Span("callback")
     caller = Span("caller")
     context = _captured_context(tracer, span)
-    activations = []
+    switches = []
     observed = []
 
-    def record_activation(provider, context):
-        activations.append((provider, context))
+    def record_context_switch():
+        switches.append(tracer.context_provider.active())
 
     def callback(name):
-        observed.append((name, len(activations) - 1))
+        observed.append((name, len(switches) - 1))
         if name == "reader":
             loop.remove_reader(read_socket.fileno())
         if len(observed) == 2:
             loop.stop()
 
-    core.on("ddtrace.context_provider.activate", record_activation)
+    core.on("python.context.switch", record_context_switch)
     try:
         loop.call_soon(callback, "soon", context=context)
         context.run(loop.add_reader, read_socket.fileno(), callback, "reader")
@@ -185,7 +179,7 @@ def test_uvloop_callback_events_follow_captured_context(tracer, patched_uvloop):
         tracer.context_provider.activate(caller)
         loop.run_forever()
     finally:
-        core.reset_listeners("ddtrace.context_provider.activate", record_activation)
+        core.reset_listeners("python.context.switch", record_context_switch)
         read_socket.close()
         write_socket.close()
         loop.close()
@@ -195,39 +189,36 @@ def test_uvloop_callback_events_follow_captured_context(tracer, patched_uvloop):
 
     assert {name for name, _ in observed} == {"soon", "reader"}
     for _, event_index in observed:
-        assert activations[event_index : event_index + 2] == [
-            (tracer.context_provider, span),
-            (tracer.context_provider, caller),
-        ]
+        assert switches[event_index : event_index + 2] == [span, caller]
 
 
 def test_uvloop_callback_passed_as_keyword(tracer, patched_uvloop):
     """Callbacks passed by keyword must not break scheduling."""
     loop = patched_uvloop.new_event_loop()
-    activations = []
+    switches = []
     calls = []
 
-    def record_activation(provider, context):
-        activations.append((provider, context))
+    def record_context_switch():
+        switches.append(tracer.context_provider.active())
 
     def callback():
         calls.append(len(calls))
         if len(calls) == 3:
             loop.stop()
 
-    core.on("ddtrace.context_provider.activate", record_activation)
+    core.on("python.context.switch", record_context_switch)
     try:
         loop.call_soon(callback=callback)
         loop.call_later(0, callback=callback)
         loop.call_at(loop.time(), callback=callback)
         loop.run_forever()
     finally:
-        core.reset_listeners("ddtrace.context_provider.activate", record_activation)
+        core.reset_listeners("python.context.switch", record_context_switch)
         loop.close()
         tracer.context_provider.activate(None)
 
     assert len(calls) == 3
-    assert activations
+    assert switches
 
 
 @pytest.mark.skipif(not hasattr(asyncio, "eager_task_factory"), reason="eager tasks require Python 3.12+")
@@ -236,15 +227,15 @@ def test_uvloop_eager_task_events_restore_caller(tracer, patched_uvloop):
     span = Span("eager")
     caller = Span("caller")
     context = _captured_context(tracer, span)
-    activations = []
+    switches = []
     observed = []
 
-    def record_activation(provider, context):
-        activations.append((provider, context))
+    def record_context_switch():
+        switches.append(tracer.context_provider.active())
 
     async def eager(expected):
         assert tracer.context_provider.active() is expected
-        observed.append((len(activations) - 1, expected))
+        observed.append((len(switches) - 1, expected))
         return "done"
 
     async def create_tasks():
@@ -253,21 +244,18 @@ def test_uvloop_eager_task_events_restore_caller(tracer, patched_uvloop):
         assert loop.create_task(eager(span), context=context).result() == "done"
         assert loop.create_task(eager(None), context=contextvars.Context()).result() == "done"
 
-    core.on("ddtrace.context_provider.activate", record_activation)
+    core.on("python.context.switch", record_context_switch)
     try:
         loop.run_until_complete(create_tasks())
     finally:
-        core.reset_listeners("ddtrace.context_provider.activate", record_activation)
+        core.reset_listeners("python.context.switch", record_context_switch)
         loop.close()
         span.finish()
         caller.finish()
         tracer.context_provider.activate(None)
 
     for event_index, expected in observed:
-        assert activations[event_index : event_index + 2] == [
-            (tracer.context_provider, expected),
-            (tracer.context_provider, caller),
-        ]
+        assert switches[event_index : event_index + 2] == [expected, caller]
 
 
 @pytest.mark.skipif(
@@ -279,47 +267,47 @@ def test_uvloop_create_task_from_inside_the_task_context(tracer, patched_uvloop)
     loop = patched_uvloop.new_event_loop()
     span = Span("task")
     context = _captured_context(tracer, span)
-    activations = []
+    switches = []
     observed = []
 
-    def record_activation(provider, context):
-        activations.append((provider, context))
+    def record_context_switch():
+        switches.append(tracer.context_provider.active())
 
     async def worker():
         observed.append(tracer.context_provider.active())
         return "done"
 
-    core.on("ddtrace.context_provider.activate", record_activation)
+    core.on("python.context.switch", record_context_switch)
     try:
         loop.set_task_factory(lambda loop, coro, **kwargs: asyncio.Task(coro, loop=loop, **kwargs))
         task = context.run(loop.create_task, worker(), context=context)
         assert loop.run_until_complete(task) == "done"
     finally:
-        core.reset_listeners("ddtrace.context_provider.activate", record_activation)
+        core.reset_listeners("python.context.switch", record_context_switch)
         loop.close()
         span.finish()
         tracer.context_provider.activate(None)
 
     assert observed == [span]
-    assert activations
+    assert switches
 
 
 def test_uvloop_run_restores_caller_context(tracer, patched_uvloop):
     span = Span("runner")
-    activations = []
+    switches = []
 
-    def record_activation(provider, context):
-        activations.append((provider, context))
+    def record_context_switch():
+        switches.append(tracer.context_provider.active())
 
     async def exercise():
         await asyncio.sleep(0)
 
-    core.on("ddtrace.context_provider.activate", record_activation)
+    core.on("python.context.switch", record_context_switch)
     try:
         tracer.context_provider.activate(span)
         patched_uvloop.run(exercise())
-        assert activations[-1] == (tracer.context_provider, span)
+        assert switches[-1] is span
     finally:
-        core.reset_listeners("ddtrace.context_provider.activate", record_activation)
+        core.reset_listeners("python.context.switch", record_context_switch)
         span.finish()
         tracer.context_provider.activate(None)

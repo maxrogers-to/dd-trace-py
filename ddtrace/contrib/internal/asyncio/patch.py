@@ -16,6 +16,9 @@ from ddtrace.internal.wrapping import wrap
 from ddtrace.trace import tracer
 
 
+_CONTEXT_SWITCH_EVENT = "python.context.switch"
+
+
 def get_version() -> str:
     return ""
 
@@ -59,25 +62,18 @@ def _patch_uvloop(module: ModuleType) -> None:
     _uvloop.patch(module)
 
 
-def _activate_context() -> None:
-    core.dispatch(
-        "ddtrace.context_provider.activate",
-        (tracer.context_provider, tracer.context_provider.active()),
-    )
-
-
 def _wrapped_run_handle(
     wrapped: Callable[[asyncio.Handle], None], args: tuple[asyncio.Handle], kwargs: dict[str, NoReturn]
 ) -> None:
-    if not core.has_listeners("ddtrace.context_provider.activate"):
+    if not core.has_listeners(_CONTEXT_SWITCH_EVENT):
         return wrapped(*args, **kwargs)
 
     ctx: Context = args[0]._context  # type: ignore[attr-defined]
-    ctx.run(_activate_context)
+    ctx.run(core.dispatch, _CONTEXT_SWITCH_EVENT, ())
     try:
         return wrapped(*args, **kwargs)
     finally:
-        _activate_context()
+        core.dispatch(_CONTEXT_SWITCH_EVENT, ())
 
 
 def _wrapped_create_task(wrapped, args, kwargs):
