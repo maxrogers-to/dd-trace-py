@@ -1,5 +1,4 @@
 import asyncio
-import concurrent.futures.thread
 import os
 import threading
 
@@ -16,8 +15,6 @@ from starlette.testclient import TestClient
 from ddtrace.constants import ERROR_MSG
 from ddtrace.contrib.internal.anyio.patch import patch as anyio_patch
 from ddtrace.contrib.internal.anyio.patch import unpatch as anyio_unpatch
-from ddtrace.contrib.internal.futures.patch import patch as futures_patch
-from ddtrace.contrib.internal.futures.patch import unpatch as futures_unpatch
 from ddtrace.contrib.internal.sqlalchemy.patch import patch as sql_patch
 from ddtrace.contrib.internal.sqlalchemy.patch import unpatch as sql_unpatch
 from ddtrace.contrib.internal.starlette.patch import patch as starlette_patch
@@ -138,6 +135,9 @@ def test_200(client, tracer, test_spans):
     assert request_span.get_tag("span.kind") == "server"
 
 
+@pytest.mark.skipif(
+    starlette_version < (0, 15, 0), reason="Starlette < 0.15 uses asyncio.run_in_executor instead of AnyIO"
+)
 def test_sync_endpoint_context_switch_events(tracer, test_spans):
     switches = []
     worker = {}
@@ -151,10 +151,8 @@ def test_sync_endpoint_context_switch_events(tracer, test_spans):
         return PlainTextResponse("Success")
 
     anyio_was_patched = getattr(anyio, "_datadog_patch", False)
-    futures_was_patched = getattr(concurrent.futures.thread, "__datadog_patch", False)
     core.on("python.context.switch", record_context_switch)
     anyio_patch()
-    futures_patch()
     try:
         app = Starlette(routes=[Route("/", endpoint=sync_endpoint)])
         with TestClient(app) as client:
@@ -163,8 +161,6 @@ def test_sync_endpoint_context_switch_events(tracer, test_spans):
         core.reset_listeners("python.context.switch", record_context_switch)
         if not anyio_was_patched:
             anyio_unpatch()
-        if not futures_was_patched:
-            futures_unpatch()
 
     assert response.status_code == 200
     request_span = next(test_spans.filter_spans(name="starlette.request"))
