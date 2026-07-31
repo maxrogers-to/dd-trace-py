@@ -9,9 +9,10 @@ This module dlopen's libdatadog's ``libdd-profiling-heap-gotter-ffi`` cdylib
 
 Calling ``install()`` patches the process's GOT entries for heap allocation
 symbols so that Datadog's ``ddheap:alloc`` (Phase 1: allocation-only) USDT probe
-sites fire on sampled allocations. The Full Host eBPF profiler then attaches
-uprobes to those sites to collect native allocation flamegraphs. There is
-nothing to collect or upload from the Python side — this only *arms* the probes.
+sites fire on sampled allocations. The OpenTelemetry eBPF profiler or Datadog
+Host Profiler then attaches uprobes to those sites to collect native allocation
+flamegraphs. There is nothing to collect or upload from the Python side — this
+only *arms* the probes.
 
 Fail-closed by design: if the cdylib is missing (the default, since it only
 ships when built with ``DD_PROFILING_NATIVE_HEAP_BUILD=1``) or anything goes
